@@ -1,0 +1,5 @@
+firmware/**/secrets.h
+recordings/
+__pycache__/
+*.pyc
+.pytest_cache/
