@@ -522,12 +522,13 @@ def DrawDataWindow(DataWindow):
     StatusLabel2.grid(row=1,column=1)
     
     # IMU sensors readings Labels and Grid assignment
-    IMU1Label = Label(DataWindow ,text="IMU Thigh:")
-    IMU2Label = Label(DataWindow ,text="IMU Shin:")
+    # IMU 1 = shin/shank, IMU 2 = thigh (same order as the firmware and gait_analyzer)
+    IMU1Label = Label(DataWindow ,text="IMU Shin:")
+    IMU2Label = Label(DataWindow ,text="IMU Thigh:")
     IMU1Label.grid(row=2,column=0)
     IMU2Label.grid(row=3,column=0)
-    IMU1ValueLabel = Label(DataWindow ,text=str(IMU_Thigh))
-    IMU2ValueLabel = Label(DataWindow ,text=str(IMU_Shin))
+    IMU1ValueLabel = Label(DataWindow ,text=str(IMU_Shin))
+    IMU2ValueLabel = Label(DataWindow ,text=str(IMU_Thigh))
     IMU1ValueLabel.grid(row=2,column=1)
     IMU2ValueLabel.grid(row=3,column=1)
     
@@ -593,20 +594,18 @@ def UpdateStatus2(state):        #Update Connection 2
         StatusLabel2.config (text="Failed" ,fg ='#ff0000')
         #StatusLabel1.grid(row=1,column=1)
 
-def UpdateIMU1Value(Value):        #Update IMU Thigh readings
+def UpdateIMU1Value(Value):        #Update IMU Shin readings
     global NewWindow
     global IMU1ValueLabel
-    
+
     IMU1ValueLabel.config(text=str(Value))
-    IMU_Thigh = Value
     #IMU1ValueLabel.grid(row=2,column=1)
-    
-def UpdateIMU2Value(Value):        #Update IMU Shin readings
+
+def UpdateIMU2Value(Value):        #Update IMU Thigh readings
     global NewWindow
     global IMU2ValueLabel
-    
+
     IMU2ValueLabel.config(text=str(Value))
-    IMU_Shin = Value
     #IMU2ValueLabel.grid(row=3,column=1)
 
 def UpdateKneeAnglee():            #Update Knee Angle calculation
