@@ -20,7 +20,6 @@ import os
 from ament_index_python.packages import get_package_share_directory
 
 path = os.path.join(get_package_share_directory('step_scope_ros'), 'graphics')
-path_saving = "project/saved_data"
 
 
 # Defining and setting parameters for the root GUI window
@@ -191,8 +190,8 @@ def ConfirmClick():
         clear_grid_area(8+offsetX,0+offsetY,root)
         ConfirmationLabel = Label(root,text="Data is Entered")
         ConfirmationLabel.grid(row=8+offsetX,column=0+offsetY)
-        P_StrData = "Patient name is "+P_Name+" age is " +str(P_Age)+ ", is " +\
-        str(P_Height)+" cm tall and weighs "+str(P_Weight)+" KG " +"Gender is "+ P_Gender
+        P_StrData = "Participant "+P_Name+", age " +str(P_Age)+ ", " +\
+        str(P_Height)+" cm, "+str(P_Weight)+" kg, " + P_Gender
         PatientDataLabel = Label(root,text=P_StrData)
         PatientDataLabel.grid(row=9+offsetX,column=0+offsetY)
         DataConfirmed = True 
@@ -316,9 +315,9 @@ Gaitimg_Label = 0
 HeatMapImg_Label = 0
 
 # Creating a Label for the required text
-NameLabel   =  Label(root,text="Patient Name:")
-AgeLabel    =  Label(root,text="Patient Age:")
-HeightLabel =  Label(root,text="Patient Hieght:")
+NameLabel   =  Label(root,text="Participant ID:")
+AgeLabel    =  Label(root,text="Age:")
+HeightLabel =  Label(root,text="Height (cm):")
 WeightLabel =  Label(root,text="Patient Weight:")
 GenderLabel =  Label(root,text="Patient Gender:")
 
@@ -409,15 +408,16 @@ def StopClick():
     
     # Define the array names and file name
     array_names = ["sensor_imu1", "sensor_imu2", "sensor_fsr_1", "sensor_fsr_2", "sensor_fsr_3", "sensor_fsr_4", "sensor_fsr_5"]
-    file_name = "patientreading.xlsx"
-    # Write the arrays to an Excel file named "patientreading.xlsx"
+    os.makedirs("recordings", exist_ok=True)
+    file_name = os.path.join("recordings", P_Name + "_" + time.strftime("%Y%m%d-%H%M%S") + ".xlsx")
+    # Write the arrays to recordings/<ID>_<date-time>.xlsx
     file_name = write_arrays_to_excel([sensor_imux1, sensor_imux2, sensor_fsr_x1,sensor_fsr_x2,sensor_fsr_x3,sensor_fsr_x4,sensor_fsr_x5], array_names,
     file_name=file_name)
     
     stop_stopwatch()
     clear_grid_area(6,1,NewWindow)
     # Creating Stop Record button
-    SavingLabel = Label(NewWindow,text="File saved to path: "+ path_saving)
+    SavingLabel = Label(NewWindow,text="Saved to " + os.path.abspath(file_name))
     SavingLabel.grid(row=6,column=1)
     
     #Apply the filter using the selected option
@@ -785,7 +785,7 @@ def write_arrays_to_excel(arrays, array_names, file_name):
     patient_sheet = writer.book.add_worksheet('Patient Data')
     patient_data = np.array([P_Name, P_Age, P_Height, P_Weight, P_Gender])
     # Write the patient data to the worksheet
-    patient_sheet.write('A1', 'Name')
+    patient_sheet.write('A1', 'Participant ID')
     patient_sheet.write('B1', 'Age')
     patient_sheet.write('C1', 'Height')
     patient_sheet.write('D1', 'Weight')
@@ -796,10 +796,11 @@ def write_arrays_to_excel(arrays, array_names, file_name):
     patient_sheet.write('D2', patient_data[3])
     patient_sheet.write('E2', patient_data[4])
     for i in range(len(arrays)):
-        pd.DataFrame(arrays[i]).to_excel(writer, sheet_name=array_names[i], index=False, header=False)
+        # rows 1-2 hold the participant details, so the readings start at row 3
+        pd.DataFrame(arrays[i]).to_excel(writer, sheet_name=array_names[i], index=False, header=False, startrow=2)
         worksheet = writer.sheets[array_names[i]]
         # Write the patient data to the worksheet
-        worksheet.write('A1', 'Name')
+        worksheet.write('A1', 'Participant ID')
         worksheet.write('B1', 'Age')
         worksheet.write('C1', 'Height')
         worksheet.write('D1', 'Weight')
@@ -809,7 +810,7 @@ def write_arrays_to_excel(arrays, array_names, file_name):
         worksheet.write('C2', patient_data[2])
         worksheet.write('D2', patient_data[3])
         worksheet.write('E2', patient_data[4])
-    writer.save()
+    writer.close()
     return file_name
 
 
