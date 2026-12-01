@@ -5,7 +5,7 @@ package_name = 'step_scope_ros'
 
 setup(
     name=package_name,
-    version='0.0.0',
+    version='0.2.0',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer='Mohamed Eyad',
     maintainer_email='mooeyad@gmail.com',
-    description='TODO: Package description',
+    description='ROS 2 driver, gait analysis and GUI for the Step-Scope smart insole',
     license='MIT',
     extras_require={
         'test': [
