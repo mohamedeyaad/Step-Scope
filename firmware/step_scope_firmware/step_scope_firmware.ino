@@ -8,8 +8,10 @@ const int S2 = 14;
 
 const int fsr = A0;
 int fsr_values[5];
-int IMU_Angle1 = 0;
-MPU6050 mpu(Wire);
+MPU6050 mpu(Wire);    // IMU 1 = shank, AD0 to GND -> address 0x68
+MPU6050 mpu2(Wire);   // IMU 2 = thigh, AD0 to 3V3 -> address 0x69
+bool mpu2_ok = false;
+const unsigned long SAMPLE_PERIOD_MS = 10;   // 100 Hz (use 20 if WiFi becomes unstable)
 unsigned long timer = 0;
 
 float factor = 0.6;  //fsr_ignoring_factor
@@ -25,7 +27,7 @@ const char* password = WIFI_PASSWORD;
 int ledPin = LED_BUILTIN; // GPIO13---D7 of NodeMCU
 
 void setup() {
-  Serial.begin(9600);
+  Serial.begin(115200);
   
   /////////////////////// IMU INITIALIZATION /////////////////////////////
   Wire.begin();
@@ -33,12 +35,20 @@ void setup() {
   byte status = mpu.begin();
   Serial.print(F("MPU6050 status: "));
   Serial.println(status);
-  while(status!=0){ } // stop everything if could not connect to MPU6050
+  while (status != 0) {            // retry instead of freezing silently
+    Serial.println(F("Shank MPU6050 not found, retrying..."));
+    delay(1000);                   // delay() also keeps the watchdog happy
+    status = mpu.begin();
+  }
   
   Serial.println(F("Calculating offsets, do not move MPU6050"));
   delay(1000);
   // mpu.upsideDownMounting = true; // uncomment this line if the MPU6050 is mounted upside-down
   mpu.calcOffsets(); // gyro and accelero
+  mpu2.setAddress(0x69);
+  mpu2_ok = (mpu2.begin() == 0);
+  if (mpu2_ok) { mpu2.calcOffsets(); Serial.println(F("Thigh IMU ready")); }
+  else         { Serial.println(F("Thigh IMU not found: knee angle will be 0")); }
   Serial.println("Done!\n");
   /////////////////////////////////////////////////////////////////////////
 
@@ -95,18 +105,10 @@ void loop() {
       //client.print(Serial.readStringUntil('\n'));
     //}
   /////////////////////// IMU CALCULATIONS ///////////////////////////////
-  mpu.update();
-
-  if((millis()-timer)>10){ // print data every 10ms
-  IMU_Angle1 =  mpu.getAngleX();
-  //IMU_Angle1 =  mpu.getAngleY();
-  //IMU_Angle1 =  mpu.getAngleY();
-
-  Serial.print("Angle1: ");
-  Serial.println(IMU_Angle1);
-
-  timer = millis();  
-  }
+  mpu.update();                          // update every pass: the angle filter needs it
+  if (mpu2_ok) mpu2.update();
+  if (millis() - timer < SAMPLE_PERIOD_MS) { yield(); continue; }
+  timer = millis();
   /////////////////////////////////////////////////////////////////////////
 
   /////////////////////// FSR CALCULATIONS ///////////////////////////////
@@ -166,25 +168,12 @@ void loop() {
     fsr_values[4]=(fsr_values[4]*factor)+1;
   }
   
-  Serial.print("FSR readings :[");
-
-  Serial.print(fsr_values[0]);
-  Serial.print(",");
-    
-  Serial.print(fsr_values[1]);
-  Serial.print(",");
-
-  Serial.print(fsr_values[2]);
-  Serial.print(",");
-
-  Serial.print(fsr_values[3]);
-  Serial.print(",");
-  
-  Serial.print(fsr_values[4]);
-  Serial.println("]");
-  client.print((String)" Connection Successful, FSR readings = ["+fsr_values[2]+","+fsr_values[0]+","+fsr_values[1]+","+fsr_values[4]+","+fsr_values[3]+"] imu 1 value = "+IMU_Angle1+" imu 2 value = "+2);
+  float shank = mpu.getAngleX();
+  float thigh = mpu2_ok ? mpu2.getAngleX() : 0;
+  client.print((String)" Connection Successful, FSR readings = [" + fsr_values[2] + "," + fsr_values[0] + ","
+               + fsr_values[1] + "," + fsr_values[4] + "," + fsr_values[3] + "] imu 1 value = "
+               + String(shank, 1) + " imu 2 value = " + String(thigh, 1) + "\n");
   /////////////////////////////////////////////////////////////////////////
-  delay(100);
   }
   client.stop();
   Serial.println("Client disconnected");
