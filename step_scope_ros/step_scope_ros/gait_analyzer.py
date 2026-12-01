@@ -29,12 +29,48 @@ def gait_phase(fsr, cop):
     return 'initial_contact'
 
 
+class StepTimer:
+    """Turns swing/stance changes into gait events and spatiotemporal parameters."""
+
+    MAX_STRIDE_S = 2.5  # longer = the person stopped; don't report it
+
+    def __init__(self):
+        self.in_stance = None
+        self.last_heel_strike = None
+        self.last_toe_off = None
+
+    def update(self, in_stance, t):
+        """Return (event, params). params is a dict only at a valid heel strike."""
+        if self.in_stance is None or in_stance == self.in_stance:
+            self.in_stance = in_stance
+            return None, None
+        self.in_stance = in_stance
+        if not in_stance:
+            self.last_toe_off = t
+            return 'toe_off', None
+
+        params = None
+        prev = self.last_heel_strike
+        if prev is not None and t - prev <= self.MAX_STRIDE_S:
+            stride = t - prev
+            params = {'stride_time_s': stride, 'cadence_steps_min': 120.0 / stride}
+            if self.last_toe_off is not None and prev < self.last_toe_off < t:
+                params['stance_percent'] = 100.0 * (self.last_toe_off - prev) / stride
+        self.last_heel_strike = t
+        return 'heel_strike', params
+
+
 class GaitAnalyzer(Node):
     def __init__(self):
         super().__init__('gait_analyzer')
         self.pub_cop = self.create_publisher(Point, '~/cop_px', 10)
         self.pub_phase = self.create_publisher(String, '~/gait_phase', 10)
         self.pub_knee = self.create_publisher(Float32, '~/knee_angle_deg', 10)
+        self.pub_event = self.create_publisher(String, '~/gait_event', 10)
+        self.pub_stride = self.create_publisher(Float32, '~/stride_time_s', 10)
+        self.pub_cadence = self.create_publisher(Float32, '~/cadence_steps_min', 10)
+        self.pub_stance = self.create_publisher(Float32, '~/stance_percent', 10)
+        self.timer = StepTimer()
         self.create_subscription(Float32MultiArray, '/insole_driver/fsr', self.on_fsr, 10)
         self.create_subscription(Float32MultiArray, '/insole_driver/imu_angles', self.on_imu, 10)
 
@@ -44,6 +80,17 @@ class GaitAnalyzer(Node):
         if cop is not None:
             self.pub_cop.publish(Point(x=cop[0], y=cop[1]))
         self.pub_phase.publish(String(data=gait_phase(fsr, cop)))
+
+        in_stance = any(v >= SWING_THRESHOLD for v in fsr)
+        t = self.get_clock().now().nanoseconds / 1e9
+        event, params = self.timer.update(in_stance, t)
+        if event:
+            self.pub_event.publish(String(data=event))
+        if params:
+            self.pub_stride.publish(Float32(data=params['stride_time_s']))
+            self.pub_cadence.publish(Float32(data=params['cadence_steps_min']))
+            if 'stance_percent' in params:
+                self.pub_stance.publish(Float32(data=params['stance_percent']))
 
     def on_imu(self, msg):
         shank, thigh = msg.data[0], msg.data[1]
