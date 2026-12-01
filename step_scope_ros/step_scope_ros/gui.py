@@ -6,30 +6,20 @@ from PIL import ImageTk,Image
 import re
 import cv2
 import time
-import rospy
-from std_msgs.msg import String
-from std_msgs.msg import Int32 , Float32MultiArray
+import queue
+import threading
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Bool, Float32MultiArray
 import scipy.signal as signal
 import numpy as np
 from scipy.signal import butter, filtfilt
 import matplotlib.pyplot as plt
 import pandas as pd
 import os
+from ament_index_python.packages import get_package_share_directory
 
-# Get the directory where this script is running (.../biomedical_project/scripts)
-script_dir = os.path.dirname(os.path.abspath(__file__))
-# Go UP one level to the parent directory (.../biomedical_project)
-parent_dir = os.path.dirname(script_dir)
-# Now go DOWN into gui/graphics
-path = os.path.join(parent_dir, "gui", "graphics")
-# Optional: Print it to check if it's correct when you run it
-print("Graphics Path:", path)
-
-"""
-# Defining the paths
-path = "/home/mooeyad//catkin_ws/src/biomedical_project/gui/graphics"
-"""
-path_saving = "project/saved_data"
+path = os.path.join(get_package_share_directory('step_scope_ros'), 'graphics')
 
 
 # Defining and setting parameters for the root GUI window
@@ -200,8 +190,8 @@ def ConfirmClick():
         clear_grid_area(8+offsetX,0+offsetY,root)
         ConfirmationLabel = Label(root,text="Data is Entered")
         ConfirmationLabel.grid(row=8+offsetX,column=0+offsetY)
-        P_StrData = "Patient name is "+P_Name+" age is " +str(P_Age)+ ", is " +\
-        str(P_Height)+" cm tall and weighs "+str(P_Weight)+" KG " +"Gender is "+ P_Gender
+        P_StrData = "Participant "+P_Name+", age " +str(P_Age)+ ", " +\
+        str(P_Height)+" cm, "+str(P_Weight)+" kg, " + P_Gender
         PatientDataLabel = Label(root,text=P_StrData)
         PatientDataLabel.grid(row=9+offsetX,column=0+offsetY)
         DataConfirmed = True 
@@ -325,9 +315,9 @@ Gaitimg_Label = 0
 HeatMapImg_Label = 0
 
 # Creating a Label for the required text
-NameLabel   =  Label(root,text="Patient Name:")
-AgeLabel    =  Label(root,text="Patient Age:")
-HeightLabel =  Label(root,text="Patient Hieght:")
+NameLabel   =  Label(root,text="Participant ID:")
+AgeLabel    =  Label(root,text="Age:")
+HeightLabel =  Label(root,text="Height (cm):")
 WeightLabel =  Label(root,text="Patient Weight:")
 GenderLabel =  Label(root,text="Patient Gender:")
 
@@ -416,47 +406,39 @@ def StopClick():
     sensor_fsr_x5 = np.array(sensor_fsr_5)
     
     
-    rospy.loginfo("Target========================")
-    rospy.loginfo(sensor_fsr_x5)
     # Define the array names and file name
     array_names = ["sensor_imu1", "sensor_imu2", "sensor_fsr_1", "sensor_fsr_2", "sensor_fsr_3", "sensor_fsr_4", "sensor_fsr_5"]
-    file_name = "patientreading.xlsx"
-    # Write the arrays to an Excel file named "patientreading.xlsx"
+    os.makedirs("recordings", exist_ok=True)
+    file_name = os.path.join("recordings", P_Name + "_" + time.strftime("%Y%m%d-%H%M%S") + ".xlsx")
+    # Write the arrays to recordings/<ID>_<date-time>.xlsx
     file_name = write_arrays_to_excel([sensor_imux1, sensor_imux2, sensor_fsr_x1,sensor_fsr_x2,sensor_fsr_x3,sensor_fsr_x4,sensor_fsr_x5], array_names,
     file_name=file_name)
     
     stop_stopwatch()
     clear_grid_area(6,1,NewWindow)
     # Creating Stop Record button
-    SavingLabel = Label(NewWindow,text="File saved to path: "+ path_saving)
+    SavingLabel = Label(NewWindow,text="Saved to " + os.path.abspath(file_name))
     SavingLabel.grid(row=6,column=1)
     
     #Apply the filter using the selected option
     selected_filter = var.get()
-    rospy.loginfo(selected_filter)
     data_1 = sensor_fsr_x1
     filtered_data_1 = apply_filter(data_1, selected_filter)
-    rospy.loginfo(filtered_data_1)
     
     data_2 = sensor_fsr_x2
     filtered_data_2 = apply_filter(data_2, selected_filter)
-    rospy.loginfo(filtered_data_2)
     
     data_3 = sensor_fsr_x3
     filtered_data_3 = apply_filter(data_3, selected_filter)
-    rospy.loginfo(filtered_data_3)
     
     data_4 = sensor_fsr_x4
     filtered_data_4 = apply_filter(data_4, selected_filter)
-    rospy.loginfo(filtered_data_4)
     
     data_5 = sensor_fsr_x5
     filtered_data_5 = apply_filter(data_5, selected_filter)
-    rospy.loginfo(filtered_data_5)
     
     data_y = COP_y
     filtered_data_y = apply_filter(data_y, selected_filter)
-    rospy.loginfo(filtered_data_y)
     
     #Update the result label
     #result.set(str(filtered_data))
@@ -540,12 +522,13 @@ def DrawDataWindow(DataWindow):
     StatusLabel2.grid(row=1,column=1)
     
     # IMU sensors readings Labels and Grid assignment
-    IMU1Label = Label(DataWindow ,text="IMU Thigh:")
-    IMU2Label = Label(DataWindow ,text="IMU Shin:")
+    # IMU 1 = shin/shank, IMU 2 = thigh (same order as the firmware and gait_analyzer)
+    IMU1Label = Label(DataWindow ,text="IMU Shin:")
+    IMU2Label = Label(DataWindow ,text="IMU Thigh:")
     IMU1Label.grid(row=2,column=0)
     IMU2Label.grid(row=3,column=0)
-    IMU1ValueLabel = Label(DataWindow ,text=str(IMU_Thigh))
-    IMU2ValueLabel = Label(DataWindow ,text=str(IMU_Shin))
+    IMU1ValueLabel = Label(DataWindow ,text=str(IMU_Shin))
+    IMU2ValueLabel = Label(DataWindow ,text=str(IMU_Thigh))
     IMU1ValueLabel.grid(row=2,column=1)
     IMU2ValueLabel.grid(row=3,column=1)
     
@@ -580,38 +563,6 @@ def map_color (reading):
         map_color = [0,0+(reading_inv),255-(reading_inv)]
     return map_color
 
-def map_reading(img):
-    # Get image dimensions
-    height, width = img.shape[:2]
-
-    # Create a mask for the pixels that meet the color criteria
-    mask1 = (img[..., 0] < 255) & (img[..., 1] > 0) & (img[..., 2] == 0)
-    mask2 = (img[..., 0] == 0) & (img[..., 1] < 255) & (img[..., 2] > 0)
-    mask = mask1 | mask2
-
-    # Apply the color mapping to the pixels that meet the criteria
-    readings = np.zeros((height, width), dtype=np.uint32)
-    if mask.any():
-        b = img[..., 0][mask].astype(np.int32)
-        g = img[..., 1][mask].astype(np.int32)
-        r = img[..., 2][mask].astype(np.int32)
-
-        readings[mask] = np.select(
-            [mask1[mask], mask2[mask]],
-            [np.where(g < b, g - b + 255, 2 * g - 2 * b),
-             np.where(r < g, 2 * g + 2 * r + 255, 4 * r - 4 * g)],
-            default=0
-        )
-
-    return readings
-
-
-def box_filter(arr, kernel_size):
-    kernel = np.ones((kernel_size, 1), dtype=np.float32) / kernel_size
-    arr_filtered = np.apply_along_axis(lambda m: np.convolve(m, kernel.flatten(), mode='same'), axis=1, arr=arr)
-    arr_filtered = np.apply_along_axis(lambda m: np.convolve(m, kernel.flatten(), mode='same'), axis=0, arr=arr_filtered)
-    return arr_filtered
-    
 def Calculate_COP(arr):
     sumX = FSR1_loc[0]*arr[0] + FSR2_loc[0]*arr[1] + FSR3_loc[0]*arr[2] + FSR4_loc[0]*arr[3] + FSR5_loc[0]*arr[4]
     sumY = FSR1_loc[1]*arr[0] + FSR2_loc[1]*arr[1] + FSR3_loc[1]*arr[2] + FSR4_loc[1]*arr[3] + FSR5_loc[1]*arr[4]
@@ -643,20 +594,18 @@ def UpdateStatus2(state):        #Update Connection 2
         StatusLabel2.config (text="Failed" ,fg ='#ff0000')
         #StatusLabel1.grid(row=1,column=1)
 
-def UpdateIMU1Value(Value):        #Update IMU Thigh readings
+def UpdateIMU1Value(Value):        #Update IMU Shin readings
     global NewWindow
     global IMU1ValueLabel
-    
+
     IMU1ValueLabel.config(text=str(Value))
-    IMU_Thigh = Value
     #IMU1ValueLabel.grid(row=2,column=1)
-    
-def UpdateIMU2Value(Value):        #Update IMU Shin readings
+
+def UpdateIMU2Value(Value):        #Update IMU Thigh readings
     global NewWindow
     global IMU2ValueLabel
-    
+
     IMU2ValueLabel.config(text=str(Value))
-    IMU_Shin = Value
     #IMU2ValueLabel.grid(row=3,column=1)
 
 def UpdateKneeAnglee():            #Update Knee Angle calculation
@@ -704,86 +653,42 @@ def UpdateGaitPhase():        #Update the predicted gait phase
     else:
     	Gaitimg_Label.config(image=gaitphases_tk[0])
 
-def UpdateHeatMap(FSR_Arr):         #Update the heat map
-    global NewWindow
-    global root 
-    global HeatMap_cv
-    global HeatMapMASK_cv
-    global HeatMapImg_Label
-    global COP
-    
-    HeatMap_cvCPY = HeatMapBlue_cv.copy()
-    HeatMap_cvCPY2 = HeatMapBlue_cv.copy()
-    
-    FSR1_color = map_color(FSR_Arr[0])
-    FSR2_color = map_color(FSR_Arr[1])
-    FSR3_color = map_color(FSR_Arr[2])
-    FSR4_color = map_color(FSR_Arr[3])
-    FSR5_color = map_color(FSR_Arr[4])
-    
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR1_loc , 35 , FSR1_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR2_loc , 35 , FSR2_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR3_loc , 35 , FSR3_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR4_loc , 35 , FSR4_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR5_loc , 35 , FSR5_color , -1)
-    
-    # Get image dimensions
-    height, width = HeatMapMASK_cv.shape[:2]
-    
-    # create an empty NumPy array of size 0 with dtype int
-    wpv =  np.zeros((height, width , 3), dtype=np.int64)
-    values =  np.zeros((height, width , 3), dtype=np.int64)
-    
-    # Iterate over each pixel and print its value
-    # Set threshold and RGB lower bound
-    threshold = 200
-    rgb_lower_bound = [50, 50, 50]
+def colormap(values):
+    """Same blue -> green -> red scale as map_color, for a whole array at once (BGR)."""
+    v = np.clip(values, 0, 1023)
+    low = v < 512
+    b = np.where(low, 255 - v / 2, 0)
+    g = np.where(low, v / 2, (1023 - v) / 2)
+    r = np.where(low, 0, 255 - (1023 - v) / 2)
+    return np.stack([b, g, r], axis=-1).clip(0, 255).astype(np.uint8)
 
-    # Create boolean masks for pixels meeting the criteria
-    mask1 = HeatMapMASK_cv > threshold
-    mask2 = (HeatMap_cvCPY > rgb_lower_bound).all(axis=2)
 
-    # Create new array for output
-    wpv = np.zeros_like(HeatMap_cvCPY)
+def UpdateHeatMap(FSR_Arr):         # Update the heat map
+    global HeatMapImg_Label, COP
+    h, w = HeatMapMASK_cv.shape[:2]
+    field = np.zeros((h, w), np.float32)
+    for loc, reading in zip([FSR1_loc, FSR2_loc, FSR3_loc, FSR4_loc, FSR5_loc], FSR_Arr):
+        cv2.circle(field, loc, 35, float(reading), -1)   # paint the reading itself
+    field = cv2.blur(field, (42, 42), borderType=cv2.BORDER_CONSTANT)
 
-    # Assign new values based on masks
-    wpv[mask1 & mask2] = [255, 0, 0]
-    wpv[mask1 & ~mask2] = HeatMap_cvCPY[mask1 & ~mask2]
-    wpv[~mask1] = [0, 0, 0]
-    
-    values = map_reading(wpv)
-    
-    values = box_filter(values,42)
-    
-    for i in range(height):
-        for j in range(width):
-            if values[i,j] > 0 and HeatMapMASK_cv[i, j] > 200 :
-                HeatMap_cvCPY2[i,j] = map_color(values[i,j])
-    
-    # Convert the image to a PIL Image object
+    img = HeatMapBlue_cv.copy()
+    show = (HeatMapMASK_cv > 200) & (field > 0.5)          # inside the foot only
+    img[show] = colormap(field[show])
+
     COP = Calculate_COP(FSR_Arr)
-    HeatMap_cvCPY2 = cv2.circle(HeatMap_cvCPY2, COP , 9 , [0,0,0] , -1)
-    HeatMap_pil = Image.fromarray(cv2.cvtColor(HeatMap_cvCPY2, cv2.COLOR_BGR2RGB))
-    window = Tk()  # This line must come BEFORE creating ImageTk
-    # Create a Tkinter PhotoImage object from the PIL Image object
-    HeatMap_tk = ImageTk.PhotoImage(HeatMap_pil)
-    
-    # Heatmap Label and Grid assignment
+    img = cv2.circle(img, COP, 9, [0, 0, 0], -1)
+    HeatMap_tk = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
     HeatMapImg_Label.config(image=HeatMap_tk)
-    #HeatMapImg_Label.grid(row=9,column=1)
-    HeatMapImg_Label.img = HeatMap_tk
-    window.destroy()
+    HeatMapImg_Label.img = HeatMap_tk   # keep a reference, or Tk drops the image
 
 
 
 #looping the gui
-def callback_status(msg):
+def callback_status(connected):
 	global Transitioned
 	global NewWindow
 	
-	#rospy.loginfo(Transitioned)	
-
-	if msg.data == "Successful" and Transitioned == True:
+	if connected and Transitioned == True:
 	 UpdateStatus1(True)
 	 UpdateStatus2(True)
 	elif Transitioned:
@@ -793,28 +698,27 @@ def callback_status(msg):
 # Initialize an empty list to store sensor readings
 sensor_imu1 = []
 
-def callback_imu(msg):
+def callback_imu(value):
 	global Transitioned
 	global NewWindow
 	global sensor_imu1
 	global IMU_Shin        
 	global record_data      
 	   
-	#rospy.loginfo("ana hna")
 	if Transitioned == True:
-		IMU_Shin = msg.data
-		UpdateIMU1Value(msg.data)
+		IMU_Shin = value
+		UpdateIMU1Value(value)
 		#UpdateGaitPhase()
 		UpdateKneeAnglee()
 		if record_data == True:
-			sensor_imu1.append(msg.data) # Store the sensor reading in the list
+			sensor_imu1.append(value) # Store the sensor reading in the list
 		
 
 # Initialize an empty list to store sensor readings
 sensor_imu2 = []
 
 
-def callback_imu2(msg):
+def callback_imu2(value):
 	global Transitioned
 	global NewWindow
 	global IMU_Thigh 
@@ -822,12 +726,12 @@ def callback_imu2(msg):
 	global record_data
 	
 	if Transitioned == True:
-	      IMU_Thigh = msg.data
-	      UpdateIMU2Value(msg.data)
+	      IMU_Thigh = value
+	      UpdateIMU2Value(value)
 	      #UpdateGaitPhase()	
 	      UpdateKneeAnglee()
 	      if record_data == True: 
-	      	sensor_imu2.append(msg.data) # Store the sensor reading in the list
+                sensor_imu2.append(value) # Store the sensor reading in the list
 	
 # Initialize empty lists to store sensor readings
 sensor_fsr_1 = []
@@ -838,7 +742,7 @@ sensor_fsr_5 = []
 COP_x=[]
 COP_y=[]
 
-def callback_fsr(data):
+def callback_fsr(fsr):
 	global Transitioned
 	global sensor_fsr_1
 	global sensor_fsr_2
@@ -853,27 +757,24 @@ def callback_fsr(data):
 
 
 	if Transitioned == True:
-		#array = data.data
+		#array = fsr
 		#UpdateHeatMap(array)
-		#rospy.loginfo(array)
 		#data = np.random.rand(20)
 		#data = np.random.randint(1, 1025, size=50)
-		UpdateHeatMap(data.data)
-		FSR = data.data
+		UpdateHeatMap(fsr)
+		FSR = fsr
 		UpdateGaitPhase()
 		if record_data == True:
-			#sensor_array = np.array(data.data)
-			#rospy.loginfo(sensor_array)
+			#sensor_array = np.array(fsr)
 			#sensor_data.append(sensor_array) # Store the sensor array in the list
 			# Store each element of the sensor array in a separate list
-			sensor_fsr_1.append(data.data[0])
-			sensor_fsr_2.append(data.data[1])
-			sensor_fsr_3.append(data.data[2])
-			sensor_fsr_4.append(data.data[3])
-			sensor_fsr_5.append(data.data[4])
+			sensor_fsr_1.append(fsr[0])
+			sensor_fsr_2.append(fsr[1])
+			sensor_fsr_3.append(fsr[2])
+			sensor_fsr_4.append(fsr[3])
+			sensor_fsr_5.append(fsr[4])
 			COP_x.append(-(COP[0]-50))
 			COP_y.append(-(COP[1]-170))
-			rospy.loginfo(sensor_fsr_3)
 
 def write_arrays_to_excel(arrays, array_names, file_name):
     global P_Name , P_Age , P_Height , P_Weight , P_Gender
@@ -883,7 +784,7 @@ def write_arrays_to_excel(arrays, array_names, file_name):
     patient_sheet = writer.book.add_worksheet('Patient Data')
     patient_data = np.array([P_Name, P_Age, P_Height, P_Weight, P_Gender])
     # Write the patient data to the worksheet
-    patient_sheet.write('A1', 'Name')
+    patient_sheet.write('A1', 'Participant ID')
     patient_sheet.write('B1', 'Age')
     patient_sheet.write('C1', 'Height')
     patient_sheet.write('D1', 'Weight')
@@ -894,10 +795,11 @@ def write_arrays_to_excel(arrays, array_names, file_name):
     patient_sheet.write('D2', patient_data[3])
     patient_sheet.write('E2', patient_data[4])
     for i in range(len(arrays)):
-        pd.DataFrame(arrays[i]).to_excel(writer, sheet_name=array_names[i], index=False, header=False)
+        # rows 1-2 hold the participant details, so the readings start at row 3
+        pd.DataFrame(arrays[i]).to_excel(writer, sheet_name=array_names[i], index=False, header=False, startrow=2)
         worksheet = writer.sheets[array_names[i]]
         # Write the patient data to the worksheet
-        worksheet.write('A1', 'Name')
+        worksheet.write('A1', 'Participant ID')
         worksheet.write('B1', 'Age')
         worksheet.write('C1', 'Height')
         worksheet.write('D1', 'Weight')
@@ -907,22 +809,50 @@ def write_arrays_to_excel(arrays, array_names, file_name):
         worksheet.write('C2', patient_data[2])
         worksheet.write('D2', patient_data[3])
         worksheet.write('E2', patient_data[4])
-    writer.save()
+    writer.close()
     return file_name
 
 
 
 
+incoming = queue.Queue()  # ROS thread -> Tk thread
+
+class GuiNode(Node):
+    """Only queues data; all GUI work happens on the Tk thread."""
+
+    def __init__(self):
+        super().__init__('step_scope_gui')
+        self.create_subscription(Bool, '/insole_driver/connected',
+                                 lambda m: incoming.put(('status', m.data)), 10)
+        self.create_subscription(Float32MultiArray, '/insole_driver/imu_angles',
+                                 lambda m: incoming.put(('imu', list(m.data))), 10)
+        self.create_subscription(Float32MultiArray, '/insole_driver/fsr',
+                                 lambda m: incoming.put(('fsr', list(m.data))), 10)
+
+def process_queue():
+    while True:
+        try:
+            kind, value = incoming.get_nowait()
+        except queue.Empty:
+            break
+        if kind == 'status':
+            callback_status(value)
+        elif kind == 'imu':
+            callback_imu(value[0])   # IMU 1 = shin
+            callback_imu2(value[1])  # IMU 2 = thigh
+        elif kind == 'fsr':
+            callback_fsr(value)
+    root.after(30, process_queue)
+
+def main():
+    rclpy.init()
+    node = GuiNode()
+    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    root.after(30, process_queue)
+    root.mainloop()
+    node.destroy_node()
+    rclpy.try_shutdown()
+
 if __name__ == '__main__':
-	try:
-		rospy.init_node('callback_node', anonymous=True)
-		rospy.Subscriber("status", String, callback_status)
-		rospy.Subscriber("imu_data", Int32, callback_imu)
-		rospy.Subscriber("imu_data2", Int32, callback_imu2)
-		rospy.Subscriber("fsr_data", Float32MultiArray, callback_fsr)
-		while not rospy.is_shutdown():
-			root.mainloop()
-			rospy.sleep(1)
-	except rospy.ROSInterruptException:
-		pass
+    main()
 
