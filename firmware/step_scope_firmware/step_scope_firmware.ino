@@ -18,8 +18,9 @@ int threshold = 600; //fsr_threshold
 int port = 5055;
 WiFiServer server(port);
 
-const char* ssid = "YOUR_WIFI_SSID";
-const char* password = "YOUR_WIFI_PASSWORD";
+#include "secrets.h"
+const char* ssid = WIFI_SSID;
+const char* password = WIFI_PASSWORD;
 
 int ledPin = LED_BUILTIN; // GPIO13---D7 of NodeMCU
 
