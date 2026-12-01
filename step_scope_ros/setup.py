@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
-        ],
+    'insole_driver = step_scope_ros.insole_driver:main',
+    ],
     },
 )
