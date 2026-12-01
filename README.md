@@ -9,6 +9,11 @@
   *Click the image above to watch the project demo video.*
 </div>
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Step-Scope GUI replaying a recorded walk: plantar-pressure heat map and gait phase" width="640"/>
+  <br><sub>Replay of a 2023 prototype recording (~10 Hz).</sub>
+</p>
+
 ## 📋 Project Overview
 Step Scope is a project developed as part of the Biomedical Engineering Course at the Faculty of Engineering, Ain Shams University. The main objective of this project is to design and develop a wireless, portable, and wearable system that utilizes inertial measurement units (IMUs) and force-sensitive resistors (FSRs) to monitor foot plantar pressure and gait in individuals with diabetic foot disease (DFD) or other neurological abnormalities affecting gait.
 
