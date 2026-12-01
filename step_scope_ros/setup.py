@@ -12,6 +12,8 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/graphics', glob('graphics/*.png')),
+        ('share/' + package_name + '/graphics/GaitPhases', glob('graphics/GaitPhases/*.png')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -28,6 +30,7 @@ setup(
         'console_scripts': [
     'insole_driver = step_scope_ros.insole_driver:main',
     'gait_analyzer = step_scope_ros.gait_analyzer:main',
+    'gui = step_scope_ros.gui:main',
     ],
     },
 )

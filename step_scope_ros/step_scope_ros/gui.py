@@ -6,29 +6,20 @@ from PIL import ImageTk,Image
 import re
 import cv2
 import time
-import rospy
-from std_msgs.msg import String
-from std_msgs.msg import Int32 , Float32MultiArray
+import queue
+import threading
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Bool, Float32MultiArray
 import scipy.signal as signal
 import numpy as np
 from scipy.signal import butter, filtfilt
 import matplotlib.pyplot as plt
 import pandas as pd
 import os
+from ament_index_python.packages import get_package_share_directory
 
-# Get the directory where this script is running (.../biomedical_project/scripts)
-script_dir = os.path.dirname(os.path.abspath(__file__))
-# Go UP one level to the parent directory (.../biomedical_project)
-parent_dir = os.path.dirname(script_dir)
-# Now go DOWN into gui/graphics
-path = os.path.join(parent_dir, "gui", "graphics")
-# Optional: Print it to check if it's correct when you run it
-print("Graphics Path:", path)
-
-"""
-# Defining the paths
-path = "/home/mooeyad//catkin_ws/src/biomedical_project/gui/graphics"
-"""
+path = os.path.join(get_package_share_directory('step_scope_ros'), 'graphics')
 path_saving = "project/saved_data"
 
 
@@ -416,8 +407,6 @@ def StopClick():
     sensor_fsr_x5 = np.array(sensor_fsr_5)
     
     
-    rospy.loginfo("Target========================")
-    rospy.loginfo(sensor_fsr_x5)
     # Define the array names and file name
     array_names = ["sensor_imu1", "sensor_imu2", "sensor_fsr_1", "sensor_fsr_2", "sensor_fsr_3", "sensor_fsr_4", "sensor_fsr_5"]
     file_name = "patientreading.xlsx"
@@ -433,30 +422,23 @@ def StopClick():
     
     #Apply the filter using the selected option
     selected_filter = var.get()
-    rospy.loginfo(selected_filter)
     data_1 = sensor_fsr_x1
     filtered_data_1 = apply_filter(data_1, selected_filter)
-    rospy.loginfo(filtered_data_1)
     
     data_2 = sensor_fsr_x2
     filtered_data_2 = apply_filter(data_2, selected_filter)
-    rospy.loginfo(filtered_data_2)
     
     data_3 = sensor_fsr_x3
     filtered_data_3 = apply_filter(data_3, selected_filter)
-    rospy.loginfo(filtered_data_3)
     
     data_4 = sensor_fsr_x4
     filtered_data_4 = apply_filter(data_4, selected_filter)
-    rospy.loginfo(filtered_data_4)
     
     data_5 = sensor_fsr_x5
     filtered_data_5 = apply_filter(data_5, selected_filter)
-    rospy.loginfo(filtered_data_5)
     
     data_y = COP_y
     filtered_data_y = apply_filter(data_y, selected_filter)
-    rospy.loginfo(filtered_data_y)
     
     #Update the result label
     #result.set(str(filtered_data))
@@ -764,7 +746,6 @@ def UpdateHeatMap(FSR_Arr):         #Update the heat map
     COP = Calculate_COP(FSR_Arr)
     HeatMap_cvCPY2 = cv2.circle(HeatMap_cvCPY2, COP , 9 , [0,0,0] , -1)
     HeatMap_pil = Image.fromarray(cv2.cvtColor(HeatMap_cvCPY2, cv2.COLOR_BGR2RGB))
-    window = Tk()  # This line must come BEFORE creating ImageTk
     # Create a Tkinter PhotoImage object from the PIL Image object
     HeatMap_tk = ImageTk.PhotoImage(HeatMap_pil)
     
@@ -772,18 +753,15 @@ def UpdateHeatMap(FSR_Arr):         #Update the heat map
     HeatMapImg_Label.config(image=HeatMap_tk)
     #HeatMapImg_Label.grid(row=9,column=1)
     HeatMapImg_Label.img = HeatMap_tk
-    window.destroy()
 
 
 
 #looping the gui
-def callback_status(msg):
+def callback_status(connected):
 	global Transitioned
 	global NewWindow
 	
-	#rospy.loginfo(Transitioned)	
-
-	if msg.data == "Successful" and Transitioned == True:
+	if connected and Transitioned == True:
 	 UpdateStatus1(True)
 	 UpdateStatus2(True)
 	elif Transitioned:
@@ -793,28 +771,27 @@ def callback_status(msg):
 # Initialize an empty list to store sensor readings
 sensor_imu1 = []
 
-def callback_imu(msg):
+def callback_imu(value):
 	global Transitioned
 	global NewWindow
 	global sensor_imu1
 	global IMU_Shin        
 	global record_data      
 	   
-	#rospy.loginfo("ana hna")
 	if Transitioned == True:
-		IMU_Shin = msg.data
-		UpdateIMU1Value(msg.data)
+		IMU_Shin = value
+		UpdateIMU1Value(value)
 		#UpdateGaitPhase()
 		UpdateKneeAnglee()
 		if record_data == True:
-			sensor_imu1.append(msg.data) # Store the sensor reading in the list
+			sensor_imu1.append(value) # Store the sensor reading in the list
 		
 
 # Initialize an empty list to store sensor readings
 sensor_imu2 = []
 
 
-def callback_imu2(msg):
+def callback_imu2(value):
 	global Transitioned
 	global NewWindow
 	global IMU_Thigh 
@@ -822,12 +799,12 @@ def callback_imu2(msg):
 	global record_data
 	
 	if Transitioned == True:
-	      IMU_Thigh = msg.data
-	      UpdateIMU2Value(msg.data)
+	      IMU_Thigh = value
+	      UpdateIMU2Value(value)
 	      #UpdateGaitPhase()	
 	      UpdateKneeAnglee()
 	      if record_data == True: 
-	      	sensor_imu2.append(msg.data) # Store the sensor reading in the list
+                sensor_imu2.append(value) # Store the sensor reading in the list
 	
 # Initialize empty lists to store sensor readings
 sensor_fsr_1 = []
@@ -838,7 +815,7 @@ sensor_fsr_5 = []
 COP_x=[]
 COP_y=[]
 
-def callback_fsr(data):
+def callback_fsr(fsr):
 	global Transitioned
 	global sensor_fsr_1
 	global sensor_fsr_2
@@ -853,27 +830,24 @@ def callback_fsr(data):
 
 
 	if Transitioned == True:
-		#array = data.data
+		#array = fsr
 		#UpdateHeatMap(array)
-		#rospy.loginfo(array)
 		#data = np.random.rand(20)
 		#data = np.random.randint(1, 1025, size=50)
-		UpdateHeatMap(data.data)
-		FSR = data.data
+		UpdateHeatMap(fsr)
+		FSR = fsr
 		UpdateGaitPhase()
 		if record_data == True:
-			#sensor_array = np.array(data.data)
-			#rospy.loginfo(sensor_array)
+			#sensor_array = np.array(fsr)
 			#sensor_data.append(sensor_array) # Store the sensor array in the list
 			# Store each element of the sensor array in a separate list
-			sensor_fsr_1.append(data.data[0])
-			sensor_fsr_2.append(data.data[1])
-			sensor_fsr_3.append(data.data[2])
-			sensor_fsr_4.append(data.data[3])
-			sensor_fsr_5.append(data.data[4])
+			sensor_fsr_1.append(fsr[0])
+			sensor_fsr_2.append(fsr[1])
+			sensor_fsr_3.append(fsr[2])
+			sensor_fsr_4.append(fsr[3])
+			sensor_fsr_5.append(fsr[4])
 			COP_x.append(-(COP[0]-50))
 			COP_y.append(-(COP[1]-170))
-			rospy.loginfo(sensor_fsr_3)
 
 def write_arrays_to_excel(arrays, array_names, file_name):
     global P_Name , P_Age , P_Height , P_Weight , P_Gender
@@ -913,16 +887,44 @@ def write_arrays_to_excel(arrays, array_names, file_name):
 
 
 
+incoming = queue.Queue()  # ROS thread -> Tk thread
+
+class GuiNode(Node):
+    """Only queues data; all GUI work happens on the Tk thread."""
+
+    def __init__(self):
+        super().__init__('step_scope_gui')
+        self.create_subscription(Bool, '/insole_driver/connected',
+                                 lambda m: incoming.put(('status', m.data)), 10)
+        self.create_subscription(Float32MultiArray, '/insole_driver/imu_angles',
+                                 lambda m: incoming.put(('imu', list(m.data))), 10)
+        self.create_subscription(Float32MultiArray, '/insole_driver/fsr',
+                                 lambda m: incoming.put(('fsr', list(m.data))), 10)
+
+def process_queue():
+    while True:
+        try:
+            kind, value = incoming.get_nowait()
+        except queue.Empty:
+            break
+        if kind == 'status':
+            callback_status(value)
+        elif kind == 'imu':
+            callback_imu(value[0])   # IMU 1 = shin
+            callback_imu2(value[1])  # IMU 2 = thigh
+        elif kind == 'fsr':
+            callback_fsr(value)
+    root.after(30, process_queue)
+
+def main():
+    rclpy.init()
+    node = GuiNode()
+    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    root.after(30, process_queue)
+    root.mainloop()
+    node.destroy_node()
+    rclpy.try_shutdown()
+
 if __name__ == '__main__':
-	try:
-		rospy.init_node('callback_node', anonymous=True)
-		rospy.Subscriber("status", String, callback_status)
-		rospy.Subscriber("imu_data", Int32, callback_imu)
-		rospy.Subscriber("imu_data2", Int32, callback_imu2)
-		rospy.Subscriber("fsr_data", Float32MultiArray, callback_fsr)
-		while not rospy.is_shutdown():
-			root.mainloop()
-			rospy.sleep(1)
-	except rospy.ROSInterruptException:
-		pass
+    main()
 
