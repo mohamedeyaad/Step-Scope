@@ -562,38 +562,6 @@ def map_color (reading):
         map_color = [0,0+(reading_inv),255-(reading_inv)]
     return map_color
 
-def map_reading(img):
-    # Get image dimensions
-    height, width = img.shape[:2]
-
-    # Create a mask for the pixels that meet the color criteria
-    mask1 = (img[..., 0] < 255) & (img[..., 1] > 0) & (img[..., 2] == 0)
-    mask2 = (img[..., 0] == 0) & (img[..., 1] < 255) & (img[..., 2] > 0)
-    mask = mask1 | mask2
-
-    # Apply the color mapping to the pixels that meet the criteria
-    readings = np.zeros((height, width), dtype=np.uint32)
-    if mask.any():
-        b = img[..., 0][mask].astype(np.int32)
-        g = img[..., 1][mask].astype(np.int32)
-        r = img[..., 2][mask].astype(np.int32)
-
-        readings[mask] = np.select(
-            [mask1[mask], mask2[mask]],
-            [np.where(g < b, g - b + 255, 2 * g - 2 * b),
-             np.where(r < g, 2 * g + 2 * r + 255, 4 * r - 4 * g)],
-            default=0
-        )
-
-    return readings
-
-
-def box_filter(arr, kernel_size):
-    kernel = np.ones((kernel_size, 1), dtype=np.float32) / kernel_size
-    arr_filtered = np.apply_along_axis(lambda m: np.convolve(m, kernel.flatten(), mode='same'), axis=1, arr=arr)
-    arr_filtered = np.apply_along_axis(lambda m: np.convolve(m, kernel.flatten(), mode='same'), axis=0, arr=arr_filtered)
-    return arr_filtered
-    
 def Calculate_COP(arr):
     sumX = FSR1_loc[0]*arr[0] + FSR2_loc[0]*arr[1] + FSR3_loc[0]*arr[2] + FSR4_loc[0]*arr[3] + FSR5_loc[0]*arr[4]
     sumY = FSR1_loc[1]*arr[0] + FSR2_loc[1]*arr[1] + FSR3_loc[1]*arr[2] + FSR4_loc[1]*arr[3] + FSR5_loc[1]*arr[4]
@@ -686,73 +654,33 @@ def UpdateGaitPhase():        #Update the predicted gait phase
     else:
     	Gaitimg_Label.config(image=gaitphases_tk[0])
 
-def UpdateHeatMap(FSR_Arr):         #Update the heat map
-    global NewWindow
-    global root 
-    global HeatMap_cv
-    global HeatMapMASK_cv
-    global HeatMapImg_Label
-    global COP
-    
-    HeatMap_cvCPY = HeatMapBlue_cv.copy()
-    HeatMap_cvCPY2 = HeatMapBlue_cv.copy()
-    
-    FSR1_color = map_color(FSR_Arr[0])
-    FSR2_color = map_color(FSR_Arr[1])
-    FSR3_color = map_color(FSR_Arr[2])
-    FSR4_color = map_color(FSR_Arr[3])
-    FSR5_color = map_color(FSR_Arr[4])
-    
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR1_loc , 35 , FSR1_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR2_loc , 35 , FSR2_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR3_loc , 35 , FSR3_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR4_loc , 35 , FSR4_color , -1)
-    HeatMap_cvCPY = cv2.circle(HeatMap_cvCPY, FSR5_loc , 35 , FSR5_color , -1)
-    
-    # Get image dimensions
-    height, width = HeatMapMASK_cv.shape[:2]
-    
-    # create an empty NumPy array of size 0 with dtype int
-    wpv =  np.zeros((height, width , 3), dtype=np.int64)
-    values =  np.zeros((height, width , 3), dtype=np.int64)
-    
-    # Iterate over each pixel and print its value
-    # Set threshold and RGB lower bound
-    threshold = 200
-    rgb_lower_bound = [50, 50, 50]
+def colormap(values):
+    """Same blue -> green -> red scale as map_color, for a whole array at once (BGR)."""
+    v = np.clip(values, 0, 1023)
+    low = v < 512
+    b = np.where(low, 255 - v / 2, 0)
+    g = np.where(low, v / 2, (1023 - v) / 2)
+    r = np.where(low, 0, 255 - (1023 - v) / 2)
+    return np.stack([b, g, r], axis=-1).clip(0, 255).astype(np.uint8)
 
-    # Create boolean masks for pixels meeting the criteria
-    mask1 = HeatMapMASK_cv > threshold
-    mask2 = (HeatMap_cvCPY > rgb_lower_bound).all(axis=2)
 
-    # Create new array for output
-    wpv = np.zeros_like(HeatMap_cvCPY)
+def UpdateHeatMap(FSR_Arr):         # Update the heat map
+    global HeatMapImg_Label, COP
+    h, w = HeatMapMASK_cv.shape[:2]
+    field = np.zeros((h, w), np.float32)
+    for loc, reading in zip([FSR1_loc, FSR2_loc, FSR3_loc, FSR4_loc, FSR5_loc], FSR_Arr):
+        cv2.circle(field, loc, 35, float(reading), -1)   # paint the reading itself
+    field = cv2.blur(field, (42, 42), borderType=cv2.BORDER_CONSTANT)
 
-    # Assign new values based on masks
-    wpv[mask1 & mask2] = [255, 0, 0]
-    wpv[mask1 & ~mask2] = HeatMap_cvCPY[mask1 & ~mask2]
-    wpv[~mask1] = [0, 0, 0]
-    
-    values = map_reading(wpv)
-    
-    values = box_filter(values,42)
-    
-    for i in range(height):
-        for j in range(width):
-            if values[i,j] > 0 and HeatMapMASK_cv[i, j] > 200 :
-                HeatMap_cvCPY2[i,j] = map_color(values[i,j])
-    
-    # Convert the image to a PIL Image object
+    img = HeatMapBlue_cv.copy()
+    show = (HeatMapMASK_cv > 200) & (field > 0.5)          # inside the foot only
+    img[show] = colormap(field[show])
+
     COP = Calculate_COP(FSR_Arr)
-    HeatMap_cvCPY2 = cv2.circle(HeatMap_cvCPY2, COP , 9 , [0,0,0] , -1)
-    HeatMap_pil = Image.fromarray(cv2.cvtColor(HeatMap_cvCPY2, cv2.COLOR_BGR2RGB))
-    # Create a Tkinter PhotoImage object from the PIL Image object
-    HeatMap_tk = ImageTk.PhotoImage(HeatMap_pil)
-    
-    # Heatmap Label and Grid assignment
+    img = cv2.circle(img, COP, 9, [0, 0, 0], -1)
+    HeatMap_tk = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
     HeatMapImg_Label.config(image=HeatMap_tk)
-    #HeatMapImg_Label.grid(row=9,column=1)
-    HeatMapImg_Label.img = HeatMap_tk
+    HeatMapImg_Label.img = HeatMap_tk   # keep a reference, or Tk drops the image
 
 
 
