@@ -3,6 +3,8 @@
 <div align="center">
   <img src="step_scope_ros/graphics/LOGO_color.png" alt="Step Scope Logo" width="300"/>
   <br>
+ 
+  [![CI](https://github.com/mohamedeyaad/Step-Scope/actions/workflows/ci.yml/badge.svg)](https://github.com/mohamedeyaad/Step-Scope/actions/workflows/ci.yml)
   
   [![Watch the Demo](https://img.youtube.com/vi/HEZB3_pBwzg/0.jpg)](https://www.youtube.com/watch?v=HEZB3_pBwzg)
   
